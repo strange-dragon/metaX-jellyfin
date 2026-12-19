@@ -1,12 +1,12 @@
 {
   "category": "Metadata",
-  "changelog": "Document that ThePornDB API tokens can be entered through the existing provider-cookie field, including the movie, scene, and actor rows.",
+  "changelog": "Resolve person artwork with bounded parallelism, reuse duplicate lookups, and honor cancellation without changing display order.",
   "description": "MetaX metadata plugin for Jellyfin.",
   "guid": "5597841f-fe55-4d59-991e-c3bdbf7d8d1d",
   "name": "MetaX",
   "overview": "Metadata and images from the metaX backend.",
   "owner": "metaX contributors",
   "targetAbi": "12.0.0.0",
-  "timestamp": "2026-10-23T04:47:34Z",
-  "version": "0.2.0.2"
+  "timestamp": "2026-12-19T04:29:33Z",
+  "version": "0.2.0.3"
 }

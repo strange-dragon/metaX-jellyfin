@@ -1,5 +1,6 @@
 using Jellyfin.Plugin.MetaX.Extensions;
 using MediaBrowser.Controller.Entities;
+using MediaBrowser.Model.Entities;
 using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.MetaX.Providers;
@@ -12,6 +13,28 @@ namespace Jellyfin.Plugin.MetaX.Providers;
 internal static class PersonImageResolver
 {
     private const string Gfriends = "Gfriends";
+
+    internal static async Task SetImagesAsync(IEnumerable<PersonInfo> people,
+        Func<PersonInfo, CancellationToken, Task> resolve, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var groups = people.Where(person => !string.IsNullOrWhiteSpace(person.Name))
+            .GroupBy(person => person.Name, StringComparer.OrdinalIgnoreCase);
+        await Parallel.ForEachAsync(groups,
+            new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = cancellationToken },
+            async (group, token) =>
+            {
+                var first = group.First();
+                await resolve(first, token).ConfigureAwait(false);
+                foreach (var duplicate in group.Skip(1))
+                {
+                    duplicate.ImageUrl = first.ImageUrl;
+                    var providerId = first.GetProviderId(Plugin.ProviderName);
+                    if (!string.IsNullOrEmpty(providerId))
+                        duplicate.SetProviderId(Plugin.ProviderName, providerId);
+                }
+            }).ConfigureAwait(false);
+    }
 
     public static async Task SetImageAsync(PersonInfo person, MetaXApiClient api, ImageProxyService imageProxy,
         ILogger logger, CancellationToken cancellationToken)
@@ -39,6 +62,10 @@ internal static class PersonImageResolver
 
             person.ImageUrl = GetProxiedImageUrl(imageUrl, imageProxy, logger);
             person.SetPid(Plugin.ProviderName, imageResult.Provider, imageResult.Id);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception e)
         {

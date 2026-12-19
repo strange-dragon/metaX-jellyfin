@@ -21,7 +21,7 @@ Jellyfin library
 | Component | Version |
 | --- | --- |
 | Jellyfin | `12.x` |
-| Plugin | `0.2.0.2` |
+| Plugin | `0.2.0.3` |
 | metaX backend | `0.1.0+` (MetaTube-compatible `/v1` API) |
 | Plugin target ABI | `12.0.0.0` |
 | Target framework | `net10.0` |
@@ -100,7 +100,7 @@ dotnet build Jellyfin.Plugin.MetaX/Jellyfin.Plugin.MetaX.csproj -c Release
 The Release build produces:
 
 ```text
-Jellyfin.Plugin.MetaX/bin/Jellyfin.MetaX@v0.2.0.2.zip
+Jellyfin.Plugin.MetaX/bin/Jellyfin.MetaX@v0.2.0.3.zip
 ```
 
 The archive contains `MetaX.dll` and `meta.json`. Stop Jellyfin, create a
@@ -111,17 +111,17 @@ Common default locations:
 
 | Installation | Plugin directory |
 | --- | --- |
-| Linux package | `/var/lib/jellyfin/plugins/MetaX_0.2.0.2/` |
-| Windows | `%ProgramData%\Jellyfin\Server\plugins\MetaX_0.2.0.2\` |
-| Docker | `/config/plugins/MetaX_0.2.0.2/` |
+| Linux package | `/var/lib/jellyfin/plugins/MetaX_0.2.0.3/` |
+| Windows | `%ProgramData%\Jellyfin\Server\plugins\MetaX_0.2.0.3\` |
+| Docker | `/config/plugins/MetaX_0.2.0.3/` |
 
 Example for a Linux package installation:
 
 ```bash
-sudo mkdir -p /var/lib/jellyfin/plugins/MetaX_0.2.0.2
-sudo unzip -o Jellyfin.Plugin.MetaX/bin/Jellyfin.MetaX@v0.2.0.2.zip \
-  -d /var/lib/jellyfin/plugins/MetaX_0.2.0.2
-sudo chown -R jellyfin:jellyfin /var/lib/jellyfin/plugins/MetaX_0.2.0.2
+sudo mkdir -p /var/lib/jellyfin/plugins/MetaX_0.2.0.3
+sudo unzip -o Jellyfin.Plugin.MetaX/bin/Jellyfin.MetaX@v0.2.0.3.zip \
+  -d /var/lib/jellyfin/plugins/MetaX_0.2.0.3
+sudo chown -R jellyfin:jellyfin /var/lib/jellyfin/plugins/MetaX_0.2.0.3
 sudo systemctl restart jellyfin
 ```
 
@@ -137,12 +137,12 @@ into Jellyfin's `/config/plugins` directory.
 With a host directory mounted at `/config/plugins`:
 
 ```bash
-mkdir -p ./jellyfin/config/plugins/MetaX_0.2.0.2
+mkdir -p ./jellyfin/config/plugins/MetaX_0.2.0.3
 
 cp Jellyfin.Plugin.MetaX/bin/Release/net10.0/MetaX.dll \
-  ./jellyfin/config/plugins/MetaX_0.2.0.2/
+  ./jellyfin/config/plugins/MetaX_0.2.0.3/
 cp Jellyfin.Plugin.MetaX/meta.json \
-  ./jellyfin/config/plugins/MetaX_0.2.0.2/
+  ./jellyfin/config/plugins/MetaX_0.2.0.3/
 
 docker compose restart jellyfin
 ```

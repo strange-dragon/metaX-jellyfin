@@ -190,6 +190,8 @@ public class MovieProvider : BaseProvider, IRemoteMetadataProvider<Movie, MovieI
         if (!string.IsNullOrWhiteSpace(m.Label))
             result.Item.AddTag(m.Label);
 
+        var people = new List<PersonInfo>();
+
         // Add director.
         if (Configuration.EnableDirectors && !string.IsNullOrWhiteSpace(m.Director))
         {
@@ -202,8 +204,7 @@ public class MovieProvider : BaseProvider, IRemoteMetadataProvider<Movie, MovieI
                 Type = PersonKind.Director
 #endif
             };
-            await PersonImageResolver.SetImageAsync(director, Api, _imageProxy, Logger, cancellationToken);
-            result.AddPerson(director);
+            people.Add(director);
         }
 
         // Add actors.
@@ -218,9 +219,14 @@ public class MovieProvider : BaseProvider, IRemoteMetadataProvider<Movie, MovieI
                 Type = PersonKind.Actor,
 #endif
             };
-            await PersonImageResolver.SetImageAsync(actor, Api, _imageProxy, Logger, cancellationToken);
-            result.AddPerson(actor);
+            people.Add(actor);
         }
+
+        await PersonImageResolver.SetImagesAsync(people,
+            (person, token) => PersonImageResolver.SetImageAsync(person, Api, _imageProxy, Logger, token),
+            cancellationToken);
+        foreach (var person in people)
+            result.AddPerson(person);
 
         return result;
     }
