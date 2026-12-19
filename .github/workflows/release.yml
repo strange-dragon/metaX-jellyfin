@@ -1,24 +1,37 @@
 name: Release plugin
 
 on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Plugin version (four numbers without v, e.g. 0.2.0.3)"
+        required: true
+        type: string
   push:
     tags:
       - "v*"
+
+concurrency:
+  group: metax-jellyfin-release
+  cancel-in-progress: false
 
 permissions:
   contents: write
 
 jobs:
   release:
+    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     env:
       DOTNET_NOLOGO: "1"
       DOTNET_CLI_TELEMETRY_OPTOUT: "1"
-      GH_TOKEN: ${{ github.token }}
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
 
       - name: Set up .NET
         uses: actions/setup-dotnet@v4
@@ -28,33 +41,42 @@ jobs:
           cache-dependency-path: |
             **/*.csproj
 
+      - name: Validate release target
+        id: target
+        shell: bash
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          case "$GITHUB_EVENT_NAME:$GITHUB_REF" in
+            workflow_dispatch:refs/heads/main) version="$REQUESTED_VERSION" ;;
+            push:refs/tags/v*) version="${GITHUB_REF#refs/tags/v}" ;;
+            *) echo "Only a v* tag push or a manual run on main can publish." >&2; exit 1 ;;
+          esac
+          [[ "$version" =~ ^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){3}$ ]] || { echo "Expected a four-part numeric version without v." >&2; exit 1; }
+          project_version="$(dotnet msbuild Jellyfin.Plugin.MetaX/Jellyfin.Plugin.MetaX.csproj -getProperty:Version -nologo | tr -d '\r' | tail -n 1)"
+          meta_version="$(jq -er '.version' Jellyfin.Plugin.MetaX/meta.json)"
+          [[ "$version" == "$project_version" && "$version" == "$meta_version" ]] || { echo "Version must match the project and meta.json." >&2; exit 1; }
+          commit="$(git rev-parse HEAD)"
+          [[ "$commit" == "$(git rev-parse "$GITHUB_SHA^{commit}")" ]]
+          printf 'version=%s\ntag=v%s\ncommit=%s\n' "$version" "$version" "$commit" >> "$GITHUB_OUTPUT"
+
       - name: Restore
         run: dotnet restore metaX-jellyfin.sln
 
-      - name: Test
-        run: dotnet test metaX-jellyfin.sln -c Release --no-restore
+      - name: Build and package
+        run: dotnet build metaX-jellyfin.sln -c Release --no-restore
 
-      - name: Build
-        run: dotnet build Jellyfin.Plugin.MetaX/Jellyfin.Plugin.MetaX.csproj -c Release --no-restore
+      - name: Test the release build
+        run: dotnet test metaX-jellyfin.sln -c Release --no-build --no-restore
 
-      - name: Create release and manifest
+      - name: Prepare and check release assets
         shell: bash
+        env:
+          version: ${{ steps.target.outputs.version }}
+          tag: ${{ steps.target.outputs.tag }}
         run: |
           set -euo pipefail
-
-          version="$(dotnet msbuild Jellyfin.Plugin.MetaX/Jellyfin.Plugin.MetaX.csproj -getProperty:Version -nologo | tr -d '\r' | tail -n 1)"
-          tag="${GITHUB_REF_NAME}"
-
-          if [[ -z "$version" ]]; then
-            echo "Could not read the plugin version from the project file." >&2
-            exit 1
-          fi
-
-          if [[ "$tag" != "v$version" ]]; then
-            echo "Tag $tag does not match plugin version v$version." >&2
-            exit 1
-          fi
-
           zip="Jellyfin.Plugin.MetaX/bin/Jellyfin.MetaX@v${version}.zip"
           if [[ ! -f "$zip" ]]; then
             echo "Plugin archive not found: $zip" >&2
@@ -62,6 +84,9 @@ jobs:
             exit 1
           fi
 
+          unzip -tq "$zip"
+          unzip -p "$zip" meta.json | jq -e --arg version "$version" '.version == $version' >/dev/null
+          unzip -l "$zip" | grep -Eq '[[:space:]]MetaX\.dll$'
           checksum="$(md5sum "$zip" | awk '{print $1}')"
           timestamp="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
@@ -102,16 +127,42 @@ jobs:
           )
           PY
 
-          cat manifest.json
-          notes="$(python3 -c 'import json, pathlib; print(json.loads(pathlib.Path("Jellyfin.Plugin.MetaX/meta.json").read_text(encoding="utf-8")).get("changelog", ""))')"
-
-          gh release create "$tag" "$zip" manifest.json \
-            --title "MetaX $version" \
-            --notes "$notes"
+      - name: Publish checked commit and assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          tag: ${{ steps.target.outputs.tag }}
+          version: ${{ steps.target.outputs.version }}
+          commit: ${{ steps.target.outputs.commit }}
+        run: |
+          set -euo pipefail
+          zip="Jellyfin.Plugin.MetaX/bin/Jellyfin.MetaX@v${version}.zip"
+          notes="$(jq -r '.changelog // ""' Jellyfin.Plugin.MetaX/meta.json)"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" == "$commit" ]] || { echo "main advanced; run again on current main." >&2; exit 1; }
+            releases="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')"
+            if grep -Fxq -- "$tag" <<<"$releases"; then echo "Release already exists." >&2; exit 1; fi
+            # Create-only reservation: never move an existing tag. GITHUB_TOKEN is not used to trigger a second workflow.
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$tag" -f "sha=$commit" --silent
+          fi
+          # For tag pushes, verify the ref still resolves to the commit we tested (including annotated tags).
+          obj="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object)"
+          for depth in 1 2 3 4; do
+            [[ "$(jq -r .type <<<"$obj")" == tag ]] || break
+            oid="$(jq -er .sha <<<"$obj")"
+            obj="$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$oid" --jq .object)"
+          done
+          jq -e --arg commit "$commit" '.type == "commit" and .sha == $commit' <<<"$obj" >/dev/null || { echo "Tag target changed." >&2; exit 1; }
+          gh release create "$tag" "$zip" manifest.json --verify-tag --target "$commit" --title "MetaX $version" --notes "$notes"
 
       - name: Verify release assets
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          tag: ${{ steps.target.outputs.tag }}
+          version: ${{ steps.target.outputs.version }}
         run: |
           set -euo pipefail
-          gh release view "${GITHUB_REF_NAME}" --json assets \
-            --jq '.assets[] | "\(.name) \(.size) bytes"'
+          gh release view "$tag" --json assets,isDraft,tagName | jq -e --arg tag "$tag" --arg zip "Jellyfin.MetaX@v${version}.zip" '
+            .tagName == $tag and .isDraft == false and
+            ([.assets[] | select(.size > 0) | .name] | contains([$zip, "manifest.json"]))'

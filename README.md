@@ -79,7 +79,7 @@ URL:  https://github.com/strange-dragon/metaX-jellyfin/releases/latest/download/
 
 Then open **Catalog → Metadata → MetaX** and install the plugin.
 
-The repository manifest is generated from each `v*` release tag by
+The repository manifest is generated on publication by
 [`.github/workflows/release.yml`](.github/workflows/release.yml). It points at
 the matching plugin zip in GitHub Releases and includes its MD5 checksum.
 
@@ -301,6 +301,14 @@ client-side.
 - Check the backend startup log for unavailable providers or route gaps.
 - A provider may still reject the request because of region, login, or anti-bot
   controls; see the backend provider documentation.
+
+## Publish a plugin version
+
+1. Commit the same four-part version in `Jellyfin.Plugin.MetaX.csproj` and `Jellyfin.Plugin.MetaX/meta.json` to `main`.
+2. In GitHub open **Actions → Release plugin → Run workflow**, select **main**, enter the version without `v` (for example `0.2.0.3`), and run it. Use a repository account with write access; no personal token or terminal is needed.
+3. The workflow checks the version, builds the ZIP, runs the tests, then creates the tag on the tested commit and publishes the ZIP and `manifest.json` in one release. It refuses to move existing tags or publish a stale manual run. The Jellyfin catalog URL stays unchanged.
+
+Pushing a matching `v*` tag is still supported. Do not create a Release first. If publication is interrupted after creating a tag, inspect the existing tag, release and run before recovery; do not delete or force-move a tag to retry.
 
 ## Build and test
 
